@@ -164,4 +164,109 @@ return [
             'valueQuantity' => ['value' => 98, 'unit' => '%', 'system' => 'http://unitsofmeasure.org', 'code' => '%'],
         ],
     ],
+    'Encounter' => [
+        [
+            'resourceType' => 'Encounter',
+            'id' => 'enc-001',
+            'meta' => ['versionId' => '1', 'lastUpdated' => '2026-12-22T09:35:00+07:00'],
+            'status' => 'finished',
+            // v3 ActCode VR = virtual encounter (teleconsultation).
+            'class' => [
+                'system' => 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+                'code' => 'VR',
+                'display' => 'virtual',
+            ],
+            'type' => [['text' => 'Teleconsultation — general practice']],
+            'subject' => ['reference' => 'Patient/pat-001', 'display' => 'Budi Prasetyo'],
+            'participant' => [[
+                'type' => [[
+                    'coding' => [[
+                        'system' => 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType',
+                        'code' => 'PPRF',
+                        'display' => 'primary performer',
+                    ]],
+                ]],
+                'individual' => ['reference' => 'Practitioner/prac-001', 'display' => 'dr. Maya Kusuma'],
+            ]],
+            'period' => ['start' => '2026-12-22T09:00:00+07:00', 'end' => '2026-12-22T09:28:00+07:00'],
+            'reasonCode' => [['text' => 'Persistent cough, 5 days (synthetic example)']],
+            'appointment' => [['reference' => 'Appointment/appt-001']],
+        ],
+        [
+            'resourceType' => 'Encounter',
+            'id' => 'enc-002',
+            'meta' => ['versionId' => '1', 'lastUpdated' => '2026-12-23T08:10:00+07:00'],
+            'status' => 'in-progress',
+            'class' => [
+                'system' => 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+                'code' => 'VR',
+                'display' => 'virtual',
+            ],
+            'type' => [['text' => 'Teleconsultation — follow-up']],
+            'subject' => ['reference' => 'Patient/pat-002', 'display' => 'Sari Wulandari'],
+            'participant' => [[
+                'individual' => ['reference' => 'Practitioner/prac-001', 'display' => 'dr. Maya Kusuma'],
+            ]],
+            'period' => ['start' => '2026-12-23T08:00:00+07:00'],
+            'reasonCode' => [['text' => 'Follow-up: recovery check (synthetic example)']],
+            'appointment' => [['reference' => 'Appointment/appt-002']],
+        ],
+    ],
+    'MedicationRequest' => [
+        [
+            'resourceType' => 'MedicationRequest',
+            'id' => 'medreq-001',
+            'meta' => ['versionId' => '1', 'lastUpdated' => '2026-12-22T09:30:00+07:00'],
+            'status' => 'active',
+            'intent' => 'order',
+            // RxNorm-style coding; code is an example for synthetic data only.
+            'medicationCodeableConcept' => [
+                'coding' => [[
+                    'system' => 'http://www.nlm.nih.gov/research/umls/rxnorm',
+                    'code' => '313782',
+                    'display' => 'Acetaminophen 500 MG Oral Tablet (synthetic example)',
+                ]],
+                'text' => 'Paracetamol 500 mg tablet (synthetic example)',
+            ],
+            'subject' => ['reference' => 'Patient/pat-001', 'display' => 'Budi Prasetyo'],
+            'encounter' => ['reference' => 'Encounter/enc-001'],
+            'authoredOn' => '2026-12-22T09:30:00+07:00',
+            'requester' => ['reference' => 'Practitioner/prac-001', 'display' => 'dr. Maya Kusuma'],
+            'dosageInstruction' => [[
+                'text' => '1 tablet every 6 hours as needed (synthetic example)',
+                'timing' => ['repeat' => ['frequency' => 1, 'period' => 6, 'periodUnit' => 'h']],
+                'route' => ['text' => 'Oral'],
+                'doseAndRate' => [[
+                    'doseQuantity' => ['value' => 1, 'unit' => 'tablet', 'system' => 'http://unitsofmeasure.org', 'code' => '{tablet}'],
+                ]],
+            ]],
+            'dispenseRequest' => [
+                'quantity' => ['value' => 20, 'unit' => 'tablet', 'system' => 'http://unitsofmeasure.org', 'code' => '{tablet}'],
+            ],
+        ],
+        [
+            'resourceType' => 'MedicationRequest',
+            'id' => 'medreq-002',
+            'meta' => ['versionId' => '1', 'lastUpdated' => '2026-12-23T08:12:00+07:00'],
+            'status' => 'completed',
+            'intent' => 'order',
+            'medicationCodeableConcept' => [
+                'coding' => [[
+                    'system' => 'http://www.nlm.nih.gov/research/umls/rxnorm',
+                    'code' => '197361',
+                    'display' => 'Cetirizine hydrochloride 10 MG Oral Tablet (synthetic example)',
+                ]],
+                'text' => 'Cetirizine 10 mg tablet (synthetic example)',
+            ],
+            'subject' => ['reference' => 'Patient/pat-002', 'display' => 'Sari Wulandari'],
+            'encounter' => ['reference' => 'Encounter/enc-002'],
+            'authoredOn' => '2026-12-23T08:12:00+07:00',
+            'requester' => ['reference' => 'Practitioner/prac-001', 'display' => 'dr. Maya Kusuma'],
+            'dosageInstruction' => [[
+                'text' => '1 tablet once daily at night (synthetic example)',
+                'timing' => ['repeat' => ['frequency' => 1, 'period' => 1, 'periodUnit' => 'd']],
+                'route' => ['text' => 'Oral'],
+            ]],
+        ],
+    ],
 ];

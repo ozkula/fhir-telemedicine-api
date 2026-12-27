@@ -20,7 +20,7 @@ if ($segments === [] || $segments === ['fhir']) {
         'issue' => [[
             'severity' => 'information',
             'code' => 'informational',
-            'diagnostics' => 'FHIR R4 telemedicine demo. Try GET /fhir/metadata, /fhir/Patient, /fhir/Appointment?patient=pat-001, /fhir/Observation?code=8867-4',
+            'diagnostics' => 'FHIR R4 telemedicine demo. Try GET /fhir/metadata, /fhir/Patient, /fhir/Appointment?patient=pat-001, /fhir/Observation?code=8867-4, /fhir/Encounter?patient=pat-001, /fhir/MedicationRequest?encounter=enc-001',
         ]],
     ]);
     return;

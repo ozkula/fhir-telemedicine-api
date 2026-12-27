@@ -2,7 +2,7 @@
 // FHIR R4 helpers: storage, OperationOutcome errors, validation, search.
 // Deliberately framework-free: the point is the FHIR semantics, not the stack.
 
-const FHIR_RESOURCES = ['Patient', 'Appointment', 'Observation'];
+const FHIR_RESOURCES = ['Patient', 'Appointment', 'Observation', 'Encounter', 'MedicationRequest'];
 
 /** JSON-file store; seeded on first use. Path overridable via FHIR_STORE env (tests). */
 function store_path(): string
@@ -83,6 +83,8 @@ function search_bundle(string $type, array $resources, string $selfUrl): array
  *  Patient:     name (family/given, case-insensitive substring), gender
  *  Appointment: patient (id or Patient/{id}), status
  *  Observation: patient (id or Patient/{id}), code (LOINC code), status
+ *  Encounter:   patient (id or Patient/{id}), status
+ *  MedicationRequest: patient, status, encounter (id or Encounter/{id})
  */
 function search_resources(array $store, string $type, array $params): array
 {
@@ -112,7 +114,7 @@ function search_resources(array $store, string $type, array $params): array
             ? $params['patient']
             : 'Patient/' . $params['patient'];
         $results = array_filter($results, function ($r) use ($type, $ref) {
-            if ($type === 'Observation') {
+            if (in_array($type, ['Observation', 'Encounter', 'MedicationRequest'], true)) {
                 return ($r['subject']['reference'] ?? null) === $ref;
             }
             foreach ($r['participant'] ?? [] as $participant) {
@@ -122,6 +124,12 @@ function search_resources(array $store, string $type, array $params): array
             }
             return false;
         });
+    }
+    if ($type === 'MedicationRequest' && isset($params['encounter'])) {
+        $ref = str_starts_with($params['encounter'], 'Encounter/')
+            ? $params['encounter']
+            : 'Encounter/' . $params['encounter'];
+        $results = array_filter($results, fn ($r) => ($r['encounter']['reference'] ?? null) === $ref);
     }
     if ($type === 'Observation' && isset($params['code'])) {
         $results = array_filter($results, function ($o) use ($params) {
@@ -206,6 +214,52 @@ function validate_resource(string $type, mixed $body): array
             $errors[] = 'Observation needs valueQuantity or component[] (e.g. BP panel).';
         }
     }
+
+    if ($type === 'Encounter') {
+        $statuses = ['planned', 'arrived', 'triaged', 'in-progress', 'onleave',
+                     'finished', 'cancelled', 'entered-in-error', 'unknown'];
+        if (empty($body['status'])) {
+            $errors[] = 'Encounter.status is required (1..1 in FHIR R4).';
+        } elseif (!in_array($body['status'], $statuses, true)) {
+            $errors[] = 'Encounter.status must be one of ' . implode('|', $statuses) . '.';
+        }
+        // Encounter.class is 1..1 in R4 (v3 ActCode); VR = virtual encounter.
+        if (empty($body['class']['code'])) {
+            $errors[] = 'Encounter.class.code is required (1..1 in FHIR R4, e.g. VR for virtual).';
+        }
+        if (empty($body['subject']['reference'])) {
+            $errors[] = 'Encounter.subject.reference is required by this server profile (e.g. Patient/pat-001).';
+        }
+        if (!empty($body['period']['start']) && !empty($body['period']['end'])
+            && strtotime($body['period']['end']) < strtotime($body['period']['start'])) {
+            $errors[] = 'Encounter.period.end must not be before Encounter.period.start.';
+        }
+    }
+
+    if ($type === 'MedicationRequest') {
+        $statuses = ['active', 'on-hold', 'cancelled', 'completed', 'entered-in-error',
+                     'stopped', 'draft', 'unknown'];
+        if (empty($body['status'])) {
+            $errors[] = 'MedicationRequest.status is required (1..1 in FHIR R4).';
+        } elseif (!in_array($body['status'], $statuses, true)) {
+            $errors[] = 'MedicationRequest.status must be one of ' . implode('|', $statuses) . '.';
+        }
+        $intents = ['proposal', 'plan', 'order', 'original-order', 'reflex-order',
+                    'filler-order', 'instance-order', 'option'];
+        if (empty($body['intent'])) {
+            $errors[] = 'MedicationRequest.intent is required (1..1 in FHIR R4).';
+        } elseif (!in_array($body['intent'], $intents, true)) {
+            $errors[] = 'MedicationRequest.intent must be one of ' . implode('|', $intents) . '.';
+        }
+        // medication[x] is 1..1; this server takes the CodeableConcept form.
+        if (empty($body['medicationCodeableConcept']['coding'][0]['code'])
+            && empty($body['medicationCodeableConcept']['text'])) {
+            $errors[] = 'MedicationRequest.medicationCodeableConcept with coding[0].code or text is required (medication[x] 1..1 in FHIR R4).';
+        }
+        if (empty($body['subject']['reference'])) {
+            $errors[] = 'MedicationRequest.subject.reference is required (1..1 in FHIR R4, e.g. Patient/pat-001).';
+        }
+    }
     return $errors;
 }
 
@@ -227,7 +281,7 @@ function capability_statement(): array
         'status' => 'active',
         'date' => '2026-12-28',
         'kind' => 'instance',
-        'software' => ['name' => 'fhir-telemedicine-api (portfolio demo)', 'version' => '0.1.0'],
+        'software' => ['name' => 'fhir-telemedicine-api (portfolio demo)', 'version' => '0.2.0'],
         'implementation' => ['description' => 'Synthetic-data FHIR R4 telemedicine demo. Not for clinical use.'],
         'fhirVersion' => '4.0.1',
         'format' => ['application/fhir+json'],
@@ -237,6 +291,8 @@ function capability_statement(): array
                 $resource('Patient', ['name', 'gender']),
                 $resource('Appointment', ['patient', 'status']),
                 $resource('Observation', ['patient', 'code', 'status']),
+                $resource('Encounter', ['patient', 'status']),
+                $resource('MedicationRequest', ['patient', 'status', 'encounter']),
             ],
         ]],
     ];

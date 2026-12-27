@@ -2,8 +2,9 @@
 
 A small, runnable **HL7 FHIR R4** REST API for telemedicine, written in plain
 PHP 8 with no framework. It exposes `Patient`, `Appointment` (teleconsultation
-slots) and `Observation` (vital signs) resources with FHIR-correct shapes,
-search, validation and error handling.
+slots), `Observation` (vital signs), `Encounter` (the teleconsultation itself,
+class `VR` = virtual) and `MedicationRequest` (e-prescription) resources with
+FHIR-correct shapes, search, validation and error handling.
 
 > **Synthetic data only.** Every person in the seed data is invented. This is
 > a portfolio demo, not a certified FHIR server and not for clinical use.
@@ -18,7 +19,8 @@ identical everywhere: `GET /Patient/pat-001` and `POST /Appointment` mean the
 same thing in Semarang, Dubai and Singapore.
 
 This demo takes the core of a telemedicine backend — patients, booked
-teleconsultation appointments, remote vital-sign readings — and serves it the
+teleconsultation appointments, the virtual encounter, remote vital-sign
+readings, and the resulting e-prescription — and serves it the
 FHIR way, proving the interoperability layer can be built on a conventional
 PHP/MySQL-style stack without a heavyweight FHIR platform.
 
@@ -32,6 +34,8 @@ php -S localhost:8080 -t public public/index.php
 curl http://localhost:8080/fhir/metadata
 curl "http://localhost:8080/fhir/Patient?name=wulandari"
 curl "http://localhost:8080/fhir/Observation?patient=pat-001&code=85354-9"
+curl "http://localhost:8080/fhir/Encounter?patient=pat-001&status=finished"
+curl "http://localhost:8080/fhir/MedicationRequest?encounter=enc-001"
 ```
 
 Data lives in `data/store.json` (created from `src/seed.php` on first run;
@@ -48,8 +52,10 @@ delete it to reset). Set `FHIR_STORE=/path/to/file.json` to relocate it.
 | PUT | `/fhir/{Resource}/{id}` | Update (creates if new, per FHIR); `meta.versionId` increments |
 
 Search parameters: `Patient?name=&gender=`,
-`Appointment?patient=&status=`, `Observation?patient=&code=&status=`
-(`patient` accepts `pat-001` or `Patient/pat-001`; `code` is a LOINC code).
+`Appointment?patient=&status=`, `Observation?patient=&code=&status=`,
+`Encounter?patient=&status=`, `MedicationRequest?patient=&status=&encounter=`
+(`patient`/`encounter` accept a bare id or the canonical `Patient/pat-001` /
+`Encounter/enc-001` reference form; `code` is a LOINC code).
 
 Errors are FHIR `OperationOutcome` resources (`404 not-found`,
 `422 invalid` with one issue per validation problem), never ad-hoc JSON.
@@ -107,6 +113,25 @@ curl -X POST http://localhost:8080/fhir/Appointment \
   }'
 ```
 
+The full teleconsultation flow chains by reference: `Appointment/appt-001`
+(booked slot) → `Encounter/enc-001` (virtual encounter, `class.code = VR`,
+`appointment` pointing back) → `MedicationRequest/medreq-001` (e-prescription,
+`encounter` pointing at the encounter). Create an encounter:
+
+```bash
+curl -X POST http://localhost:8080/fhir/Encounter \
+  -H 'Content-Type: application/fhir+json' \
+  -d '{
+    "resourceType": "Encounter",
+    "status": "in-progress",
+    "class": { "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+               "code": "VR", "display": "virtual" },
+    "subject": { "reference": "Patient/pat-001" },
+    "appointment": [{ "reference": "Appointment/appt-001" }],
+    "period": { "start": "2026-12-29T09:00:00+07:00" }
+  }'
+```
+
 ## FHIR mapping decisions
 
 - **Terminology is explicit, never free text alone.** Vital signs use LOINC
@@ -115,25 +140,33 @@ curl -X POST http://localhost:8080/fhir/Appointment \
   (`/min`, `%`, `mm[Hg]`), so a receiving system can interpret values without
   guessing.
 - **Validation follows FHIR cardinality**, not taste: `Appointment.status`
-  and `participant` (1..1 / 1..*), `Observation.status` and `code` are
-  required; enums (`AdministrativeGender`, appointment/observation status)
-  are checked against the R4 value sets. Two profile rules are added where
-  telemedicine needs them (patient family name, observation subject) and are
-  labelled as profile rules in code and error messages.
+  and `participant` (1..1 / 1..*), `Observation.status` and `code`,
+  `Encounter.status` and `class`, `MedicationRequest.status`, `intent`,
+  `medication[x]` and `subject` are required; enums (`AdministrativeGender`,
+  appointment/observation/encounter/medication-request status, intent) are
+  checked against the R4 value sets. Profile rules are added where
+  telemedicine needs them (patient family name, observation/encounter
+  subject) and are labelled as profile rules in code and error messages.
+- **Encounter class carries the telemedicine signal**: `class.code = VR`
+  (v3 ActCode "virtual") is how a receiving EHR knows this encounter never
+  touched a physical room. Medication coding uses RxNorm-style codes labelled
+  as synthetic examples, with `dosageInstruction` timing/route/dose in UCUM.
 - **Server-managed `meta`**: clients don't set `versionId`/`lastUpdated`;
   the server assigns and increments them, as FHIR expects.
 - **References, not embedding**: appointments and observations point at
-  `Patient/{id}`; display names ride along for human readers only.
+  `Patient/{id}`; encounters point at their appointment, medication requests
+  at their encounter; display names ride along for human readers only.
 
 ## Tests
 
 ```bash
-php tests/smoke.php   # boots the server on a scratch store, 13 checks
+php tests/smoke.php   # boots the server on a scratch store, 20 checks
 ```
 
-Covers CapabilityStatement, search (name/patient/status/LOINC code), read,
-404 `OperationOutcome`, valid create (201 + server id/meta), invalid creates
-(422 with per-field issues), PUT version increment, unsupported resource.
+Covers CapabilityStatement, search (name/patient/status/LOINC code/encounter),
+read, 404 `OperationOutcome`, valid creates for all five resources (201 +
+server id/meta), invalid creates (422 with per-field issues), PUT version
+increment and status transition, unsupported resource.
 
 ## Architecture
 
@@ -153,5 +186,5 @@ data/store.json    runtime store (git-ignored, reseeds when absent)
   validation.
 - JSON-file store instead of a database; single-process demo scale.
 - Next steps toward production shape: MySQL persistence behind the same
-  resource layer, `Encounter` + `MedicationRequest` resources, HL7 v2
-  (ADT/ORU) ingestion via an integration engine, and SMART App Launch auth.
+  resource layer, `Practitioner`/`Condition` resources, HL7 v2 (ADT/ORU)
+  ingestion via an integration engine, and SMART App Launch auth.

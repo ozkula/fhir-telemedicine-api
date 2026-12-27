@@ -121,9 +121,67 @@ check('POST /Observation without code -> 422', $s === 422);
 check('PUT /Patient/{id} -> 200 + versionId=2',
     $s === 200 && $b['meta']['versionId'] === '2');
 
+// Encounters for a patient (virtual class VR)
+[$s, $b] = req('GET', "$base/Encounter?patient=pat-001&status=finished");
+check('GET /Encounter?patient=pat-001&status=finished -> enc-001 class VR',
+    $b['total'] === 1 && $b['entry'][0]['resource']['id'] === 'enc-001'
+    && $b['entry'][0]['resource']['class']['code'] === 'VR'
+    && $b['entry'][0]['resource']['appointment'][0]['reference'] === 'Appointment/appt-001');
+
+// MedicationRequests by encounter
+[$s, $b] = req('GET', "$base/MedicationRequest?encounter=enc-001&status=active");
+check('GET /MedicationRequest?encounter=enc-001&status=active -> medreq-001',
+    $b['total'] === 1 && $b['entry'][0]['resource']['id'] === 'medreq-001'
+    && $b['entry'][0]['resource']['intent'] === 'order'
+    && !empty($b['entry'][0]['resource']['dosageInstruction'][0]['text']));
+
+// Create valid encounter -> 201
+[$s, $b] = req('POST', "$base/Encounter", [
+    'resourceType' => 'Encounter', 'status' => 'planned',
+    'class' => ['system' => 'http://terminology.hl7.org/CodeSystem/v3-ActCode', 'code' => 'VR', 'display' => 'virtual'],
+    'subject' => ['reference' => 'Patient/pat-003'],
+    'period' => ['start' => '2026-12-29T10:00:00+07:00'],
+]);
+check('POST /Encounter valid -> 201 + id', $s === 201 && !empty($b['id']));
+$encId = $b['id'] ?? '';
+
+// Create invalid encounter (no status/class/subject) -> 422
+[$s, $b] = req('POST', "$base/Encounter", ['resourceType' => 'Encounter']);
+check('POST /Encounter invalid -> 422 OperationOutcome with issues',
+    $s === 422 && $b['resourceType'] === 'OperationOutcome' && count($b['issue']) >= 3);
+
+// Create valid medication request linked to the new encounter -> 201
+[$s, $b] = req('POST', "$base/MedicationRequest", [
+    'resourceType' => 'MedicationRequest', 'status' => 'active', 'intent' => 'order',
+    'medicationCodeableConcept' => ['text' => 'Example medication (synthetic)'],
+    'subject' => ['reference' => 'Patient/pat-003'],
+    'encounter' => ['reference' => "Encounter/$encId"],
+    'authoredOn' => '2026-12-29T10:15:00+07:00',
+    'dosageInstruction' => [['text' => '1 tablet daily (synthetic example)']],
+]);
+check('POST /MedicationRequest valid -> 201 + encounter link',
+    $s === 201 && ($b['encounter']['reference'] ?? '') === "Encounter/$encId");
+
+// Create invalid medication request (bad intent, no medication/subject) -> 422
+[$s, $b] = req('POST', "$base/MedicationRequest", [
+    'resourceType' => 'MedicationRequest', 'status' => 'active', 'intent' => 'whatever',
+]);
+check('POST /MedicationRequest invalid -> 422 OperationOutcome with issues',
+    $s === 422 && $b['resourceType'] === 'OperationOutcome' && count($b['issue']) >= 3);
+
+// Update encounter via PUT -> versionId increments, status transitions
+[$s, $b] = req('PUT', "$base/Encounter/$encId", [
+    'resourceType' => 'Encounter', 'status' => 'finished',
+    'class' => ['code' => 'VR'],
+    'subject' => ['reference' => 'Patient/pat-003'],
+    'period' => ['start' => '2026-12-29T10:00:00+07:00', 'end' => '2026-12-29T10:20:00+07:00'],
+]);
+check('PUT /Encounter/{id} -> 200 + versionId=2 + finished',
+    $s === 200 && $b['meta']['versionId'] === '2' && $b['status'] === 'finished');
+
 // Unsupported resource type
-[$s, $b] = req('GET', "$base/MedicationRequest");
-check('GET /MedicationRequest -> 404 not-supported', $s === 404);
+[$s, $b] = req('GET', "$base/Condition");
+check('GET /Condition -> 404 not-supported', $s === 404);
 
 echo PHP_EOL . "$passed passed, $failed failed" . PHP_EOL;
 exit($failed === 0 ? 0 : 1);
